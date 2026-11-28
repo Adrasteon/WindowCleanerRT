@@ -276,7 +276,7 @@ export function executeControllerAction(
     };
   }
 
-  if (requestedAction === "TERMINATE" && snapshot.serviceName) {
+  if (requestedAction === "TERMINATE" && snapshot.serviceName && config.hydraAvoidanceEnabled) {
     return {
       success: true,
       action: "SUSPEND",
@@ -325,6 +325,20 @@ export function generatePreferencesToml(config: PolicyConfig): string {
     `poll_interval_seconds = ${config.pollIntervalSeconds}`,
     `ai_triage_enabled = ${config.aiTriageEnabled ? "true" : "false"}`,
     `auto_triage_batch_size = ${config.autoTriageBatchSize}`,
+    "",
+    "[thresholds]",
+    `target_idle_cpu_percent = ${config.targetIdleCpuPercent}`,
+    `target_idle_ram_percent = ${config.targetIdleRamPercent}`,
+    `false_idleness_io_threshold_bytes = ${config.falseIdlenessIoThresholdBytes}`,
+    "",
+    "[system]",
+    `theme = "${config.theme}"`,
+    `autostart_at_boot = ${config.autostartAtBoot ? "true" : "false"}`,
+    `start_minimized_to_tray = ${config.startMinimizedToTray ? "true" : "false"}`,
+    `require_uac_elevation = ${config.requireUacElevation ? "true" : "false"}`,
+    `tray_notifications_enabled = ${config.trayNotificationsEnabled ? "true" : "false"}`,
+    `hydra_avoidance_enabled = ${config.hydraAvoidanceEnabled ? "true" : "false"}`,
+    `resume_on_exit = ${config.resumeOnExit ? "true" : "false"}`,
     "",
     "[safety]",
     "protected_directories = [",

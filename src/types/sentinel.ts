@@ -98,12 +98,24 @@ export interface ModePolicySet {
   hardware_helpers: PolicyAction;
 }
 
+export type ThemePreference = "dark" | "light" | "system";
+
 export interface PolicyConfig {
   activeMode: ExecutionMode;
   auditOnly: boolean;
   pollIntervalSeconds: number;
   aiTriageEnabled: boolean;
   autoTriageBatchSize: number;
+  targetIdleCpuPercent: number;
+  targetIdleRamPercent: number;
+  falseIdlenessIoThresholdBytes: number;
+  hydraAvoidanceEnabled: boolean;
+  resumeOnExit: boolean;
+  theme: ThemePreference;
+  autostartAtBoot: boolean;
+  startMinimizedToTray: boolean;
+  requireUacElevation: boolean;
+  trayNotificationsEnabled: boolean;
   protectedDirectories: string[];
   protectedExecutables: string[];
   policies: Record<ExecutionMode, ModePolicySet>;

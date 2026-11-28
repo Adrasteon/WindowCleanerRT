@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { AuditDashboardView } from "./components/AuditDashboardView";
 import { BinaryCacheView } from "./components/BinaryCacheView";
 import { LiveProcessesView } from "./components/LiveProcessesView";
 import { PolicyMatrixView } from "./components/PolicyMatrixView";
 import { ProcessAdvisorView } from "./components/ProcessAdvisorView";
+import { SettingsView } from "./components/SettingsView";
 import { TopBar, WorkspaceTab } from "./components/TopBar";
 import {
   INITIAL_AUDITS,
@@ -82,9 +83,41 @@ const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
   },
 ];
 
+const CONFIG_STORAGE_KEY = "sentinelproc_config_v1";
+
+function loadStoredConfig(): PolicyConfig {
+  try {
+    const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
+    if (!raw) return INITIAL_POLICY_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<PolicyConfig>;
+    return {
+      ...INITIAL_POLICY_CONFIG,
+      ...parsed,
+      policies: {
+        ...INITIAL_POLICY_CONFIG.policies,
+        ...(parsed.policies ?? {}),
+      },
+      protectedDirectories: Array.isArray(parsed.protectedDirectories)
+        ? parsed.protectedDirectories
+        : INITIAL_POLICY_CONFIG.protectedDirectories,
+      protectedExecutables: Array.isArray(parsed.protectedExecutables)
+        ? parsed.protectedExecutables
+        : INITIAL_POLICY_CONFIG.protectedExecutables,
+    };
+  } catch {
+    return INITIAL_POLICY_CONFIG;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("audits");
-  const [config, setConfig] = useState<PolicyConfig>(INITIAL_POLICY_CONFIG);
+  const [config, setConfig] = useState<PolicyConfig>(() => loadStoredConfig());
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true
+  );
   const [processes, setProcesses] = useState<ProcessSnapshot[]>(INITIAL_PROCESSES);
   const [profiles, setProfiles] = useState<Record<string, ProcessProfile>>(INITIAL_PROFILES);
   const [audits, setAudits] = useState<AuditLogEntry[]>(INITIAL_AUDITS);
@@ -96,6 +129,35 @@ export default function App() {
   const [isChatSending, setIsChatSending] = useState(false);
   const [isTriaging, setIsTriaging] = useState(false);
   const [notice, setNotice] = useState<NoticeBanner | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemPrefersDark(media.matches);
+    const handleChange = (e: MediaQueryListEvent) => {
+      setSystemPrefersDark(e.matches);
+    };
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  const isDark =
+    config.theme === "dark" ||
+    (config.theme === "system" && systemPrefersDark);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [config]);
 
   const recordTelemetrySnapshot = useCallback(
     (
@@ -748,8 +810,39 @@ export default function App() {
     );
   };
 
+  const handleSaveSettings = () => {
+    try {
+      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+      setNotice({
+        type: "info",
+        message: "Settings saved and synchronized with preferences.toml schema.",
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        message: "Unable to persist settings to browser local storage.",
+      });
+    }
+  };
+
+  const handleResetSettings = () => {
+    setConfig(INITIAL_POLICY_CONFIG);
+    try {
+      window.localStorage.setItem(
+        CONFIG_STORAGE_KEY,
+        JSON.stringify(INITIAL_POLICY_CONFIG)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    setNotice({
+      type: "info",
+      message: "All settings restored to default preferences.toml values.",
+    });
+  };
+
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 transition-colors">
       <TopBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -764,15 +857,21 @@ export default function App() {
             role={notice.type === "error" ? "alert" : "status"}
             className={`mb-6 flex items-start justify-between gap-4 rounded-lg border px-4 py-3 text-sm ${
               notice.type === "error"
-                ? "border-rose-500/40 bg-rose-950/40 text-rose-200"
-                : "border-slate-700 bg-[#111827] text-slate-200"
+                ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-200"
+                : "border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-200"
             }`}
           >
             <div className="flex items-start gap-2.5">
               {notice.type === "error" ? (
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
+                  aria-hidden="true"
+                />
               ) : (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+                  aria-hidden="true"
+                />
               )}
               <span>{notice.message}</span>
             </div>
@@ -780,7 +879,7 @@ export default function App() {
               type="button"
               onClick={() => setNotice(null)}
               aria-label="Dismiss message"
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -794,6 +893,7 @@ export default function App() {
             profiles={profiles}
             audits={audits}
             telemetryHistory={telemetryHistory}
+            isDark={isDark}
             onChangeMode={handleChangeMode}
             onToggleAuditOnly={handleToggleAuditOnly}
             onRunPolicyScan={() => runPolicyScan()}
@@ -833,13 +933,7 @@ export default function App() {
             onUpdatePollInterval={(seconds) =>
               setConfig((prev) => ({ ...prev, pollIntervalSeconds: seconds }))
             }
-            onResetDefaults={() => {
-              setConfig(INITIAL_POLICY_CONFIG);
-              setNotice({
-                type: "info",
-                message: "Policy rules restored to default preferences.toml configuration.",
-              });
-            }}
+            onResetDefaults={handleResetSettings}
           />
         )}
 
@@ -855,6 +949,15 @@ export default function App() {
             profiles={profiles}
             config={config}
             onExecuteAction={handleExecuteAction}
+          />
+        )}
+
+        {activeTab === "settings" && (
+          <SettingsView
+            config={config}
+            onUpdateConfig={setConfig}
+            onSaveSettings={handleSaveSettings}
+            onResetDefaults={handleResetSettings}
           />
         )}
       </main>
