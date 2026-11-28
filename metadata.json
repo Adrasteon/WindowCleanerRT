@@ -1,0 +1,6 @@
+{
+  "name": "SentinelProc",
+  "description": "AI-assisted Windows process manager workbench combining deterministic safety guardrails, policy enforcement, and Gemini Search Grounding triage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
