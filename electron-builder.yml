@@ -1,0 +1,38 @@
+appId: com.sentinelproc.desktop
+productName: SentinelProc
+copyright: Copyright © 2026 SentinelProc Contributors
+asar: true
+
+directories:
+  output: release
+  buildResources: electron/resources
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - "!**/*.map"
+
+win:
+  icon: electron/resources/icon.ico
+  requestedExecutionLevel: requireAdministrator
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: SentinelProc-${version}-${arch}-${type}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: true
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SentinelProc
+  installerIcon: electron/resources/icon.ico
+  uninstallerIcon: electron/resources/icon.ico
+  license: LICENSE

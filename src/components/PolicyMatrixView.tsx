@@ -3,10 +3,12 @@ import { Check, Copy, Download, RotateCcw } from "lucide-react";
 import { generatePreferencesToml } from "../engine/sentinelEngine";
 import {
   ExecutionMode,
+  HelpTopic,
   ModePolicySet,
   PolicyAction,
   PolicyConfig,
 } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 
 interface PolicyMatrixViewProps {
   config: PolicyConfig;
@@ -18,6 +20,7 @@ interface PolicyMatrixViewProps {
   onToggleAuditOnly: () => void;
   onUpdatePollInterval: (seconds: number) => void;
   onResetDefaults: () => void;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 const MODES: Array<{ id: ExecutionMode; label: string }> = [
@@ -64,6 +67,7 @@ export const PolicyMatrixView: React.FC<PolicyMatrixViewProps> = ({
   onToggleAuditOnly,
   onUpdatePollInterval,
   onResetDefaults,
+  onAskHelp,
 }) => {
   const [copied, setCopied] = useState(false);
   const tomlOutput = useMemo(() => generatePreferencesToml(config), [config]);
@@ -112,9 +116,22 @@ export const PolicyMatrixView: React.FC<PolicyMatrixViewProps> = ({
 
       {/* General Settings Strip */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Audit-First Mode</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium text-slate-900 dark:text-slate-100">Audit-First Mode</span>
+              <HelpTrigger
+                onAskHelp={onAskHelp}
+                topic={{
+                  id: "policy-audit-only",
+                  kind: "setting",
+                  title: "Audit-First Mode",
+                  subtitle: `general.audit_only = ${String(config.auditOnly)}`,
+                  details: { auditOnly: config.auditOnly },
+                  prompt: `Explain how Audit-First Mode (currently ${config.auditOnly ? "enabled" : "disabled"}) interacts with the Policy Matrix rules in ${config.activeMode} mode.`,
+                }}
+              />
+            </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               Require explicit approval before suspending or killing
             </div>
@@ -134,9 +151,22 @@ export const PolicyMatrixView: React.FC<PolicyMatrixViewProps> = ({
           </button>
         </div>
 
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Telemetry Poll Interval</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium text-slate-900 dark:text-slate-100">Telemetry Poll Interval</span>
+              <HelpTrigger
+                onAskHelp={onAskHelp}
+                topic={{
+                  id: "policy-poll-interval",
+                  kind: "setting",
+                  title: "Telemetry Poll Interval",
+                  subtitle: `general.poll_interval_seconds = ${config.pollIntervalSeconds}`,
+                  details: { pollIntervalSeconds: config.pollIntervalSeconds },
+                  prompt: `Explain the Telemetry Poll Interval setting (currently ${config.pollIntervalSeconds}s). How does changing it affect CPU overhead and false-idleness detection?`,
+                }}
+              />
+            </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               psutil & Win32 scan cadence
             </div>
@@ -154,9 +184,22 @@ export const PolicyMatrixView: React.FC<PolicyMatrixViewProps> = ({
           </select>
         </div>
 
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">AI Triage Batch Size</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium text-slate-900 dark:text-slate-100">AI Triage Batch Size</span>
+              <HelpTrigger
+                onAskHelp={onAskHelp}
+                topic={{
+                  id: "policy-batch-size",
+                  kind: "setting",
+                  title: "AI Triage Batch Size",
+                  subtitle: `general.auto_triage_batch_size = ${config.autoTriageBatchSize}`,
+                  details: { autoTriageBatchSize: config.autoTriageBatchSize },
+                  prompt: `Explain the AI Triage Batch Size setting (currently ${config.autoTriageBatchSize} binaries per Gemini request) and how to configure it in Settings.`,
+                }}
+              />
+            </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               Max unknown hashes per Gemini call
             </div>
@@ -189,7 +232,28 @@ export const PolicyMatrixView: React.FC<PolicyMatrixViewProps> = ({
             {CATEGORIES.map((cat) => (
               <tr key={cat.key}>
                 <td className="px-5 py-4">
-                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{cat.label}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {cat.label}
+                    </span>
+                    <HelpTrigger
+                      onAskHelp={onAskHelp}
+                      topic={{
+                        id: `policy-cat-${cat.key}`,
+                        kind: "policy",
+                        title: `Policy Category: ${cat.label}`,
+                        subtitle: `Active (${config.activeMode}): ${config.policies[config.activeMode][cat.key]}`,
+                        details: {
+                          categoryKey: cat.key,
+                          defaultAction: config.policies.default[cat.key],
+                          gamingAction: config.policies.gaming[cat.key],
+                          codingAction: config.policies.coding[cat.key],
+                          renderAction: config.policies.render[cat.key],
+                        },
+                        prompt: `Explain the "${cat.label}" policy category (${cat.hint}). What kinds of Windows processes or services fall into this category, and what is the difference between ignore, audit_only, demote_io_cpu, suspend, and terminate for it?`,
+                      }}
+                    />
+                  </div>
                   <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{cat.hint}</div>
                 </td>
                 {MODES.map((m) => (

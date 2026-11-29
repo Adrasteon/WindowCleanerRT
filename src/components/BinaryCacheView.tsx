@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from "react";
 import { ExternalLink, Search } from "lucide-react";
-import { ProcessProfile, UserOverride } from "../types/sentinel";
+import { HelpTopic, ProcessProfile, UserOverride } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 
 interface BinaryCacheViewProps {
   profiles: Record<string, ProcessProfile>;
   onChangeOverride: (sha256Hash: string, override: UserOverride) => void;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 export const BinaryCacheView: React.FC<BinaryCacheViewProps> = ({
   profiles,
   onChangeOverride,
+  onAskHelp,
 }) => {
   const [query, setQuery] = useState("");
 
@@ -72,6 +75,25 @@ export const BinaryCacheView: React.FC<BinaryCacheViewProps> = ({
                   <span className="font-semibold text-slate-900 dark:text-slate-50">
                     {prof.executableName}
                   </span>
+                  <HelpTrigger
+                    onAskHelp={onAskHelp}
+                    topic={{
+                      id: `binary-${prof.sha256Hash.slice(0, 12)}`,
+                      kind: prof.respawnWatchdogService ? "service" : "binary",
+                      title: prof.executableName,
+                      subtitle: `${prof.publisherName || "Unknown Publisher"} · ${prof.category} · Override: ${prof.userOverride}`,
+                      details: {
+                        sha256Hash: prof.sha256Hash,
+                        category: prof.category,
+                        riskLevel: prof.riskLevel,
+                        safeToSuspend: prof.safeToSuspend,
+                        safeToKill: prof.safeToKill,
+                        watchdogService: prof.respawnWatchdogService,
+                        userOverride: prof.userOverride,
+                      },
+                      prompt: `Provide details on cached binary "${prof.executableName}" (publisher: ${prof.publisherName || "Unknown"}, category: ${prof.category}, risk: ${prof.riskLevel}${prof.respawnWatchdogService ? `, watchdog service: ${prof.respawnWatchdogService}` : ""}). What override (${prof.userOverride}) makes the most sense for it?`,
+                    }}
+                  />
                   <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
                   <span className="text-xs text-slate-600 dark:text-slate-300">
                     {prof.publisherName || "Unknown Publisher"}

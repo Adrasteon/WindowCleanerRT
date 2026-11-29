@@ -12,15 +12,18 @@ import {
 import { generatePreferencesToml } from "../engine/sentinelEngine";
 import {
   ExecutionMode,
+  HelpTopic,
   PolicyConfig,
   ThemePreference,
 } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 
 interface SettingsViewProps {
   config: PolicyConfig;
   onUpdateConfig: (updater: (prev: PolicyConfig) => PolicyConfig) => void;
   onSaveSettings: () => void;
   onResetDefaults: () => void;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 interface ToggleRowProps {
@@ -28,6 +31,8 @@ interface ToggleRowProps {
   description: string;
   checked: boolean;
   onToggle: () => void;
+  helpTopic: HelpTopic;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 const ToggleRow: React.FC<ToggleRowProps> = ({
@@ -35,11 +40,16 @@ const ToggleRow: React.FC<ToggleRowProps> = ({
   description,
   checked,
   onToggle,
+  helpTopic,
+  onAskHelp,
 }) => (
   <div className="flex items-center justify-between gap-4 py-3.5">
     <div className="min-w-0">
-      <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-        {label}
+      <div className="flex items-center gap-1.5">
+        <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+          {label}
+        </span>
+        <HelpTrigger topic={helpTopic} onAskHelp={onAskHelp} />
       </div>
       <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
         {description}
@@ -71,6 +81,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateConfig,
   onSaveSettings,
   onResetDefaults,
+  onAskHelp,
 }) => {
   const [newProtectedDir, setNewProtectedDir] = useState("");
   const [newProtectedExe, setNewProtectedExe] = useState("");
@@ -143,6 +154,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     { id: "system", label: "System", Icon: Monitor },
   ];
 
+  const makeSettingTopic = (
+    id: string,
+    title: string,
+    tomlKey: string,
+    currentValue: unknown,
+    extraNote?: string
+  ): HelpTopic => ({
+    id: `setting-${id}`,
+    kind: "setting",
+    title,
+    subtitle: `${tomlKey} = ${JSON.stringify(currentValue)}`,
+    details: {
+      tomlKey,
+      currentValue,
+      ...(extraNote ? { note: extraNote } : {}),
+    },
+    prompt: `Explain the SentinelProc "${title}" setting (${tomlKey}, currently set to ${JSON.stringify(currentValue)}). What does it control, what are the practical trade-offs, and what value do you recommend?`,
+  });
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -152,7 +182,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Application Settings
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Configure telemetry polling cadence, idle resource targets, appearance, and Windows startup behavior.
+            Configure telemetry polling cadence, idle resource targets, appearance, and Windows startup behavior. Click any ? icon to ask the advisor.
           </p>
         </div>
 
@@ -196,13 +226,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* Appearance & Theme */}
         <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-5">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Appearance & Theme
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Choose an explicit color scheme or follow your operating system preference.
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Appearance & Theme
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Choose an explicit color scheme or follow your operating system preference.
+              </p>
+            </div>
+            <HelpTrigger
+              onAskHelp={onAskHelp}
+              topic={makeSettingTopic(
+                "theme",
+                "Appearance & Theme",
+                "system.theme",
+                config.theme
+              )}
+            />
           </div>
 
           <div
@@ -243,6 +284,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   trayNotificationsEnabled: !prev.trayNotificationsEnabled,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "tray-notifications",
+                "Desktop Tray Notifications",
+                "system.tray_notifications_enabled",
+                config.trayNotificationsEnabled,
+                "Synced with Electron Notification IPC via window.sentinelDesktop.syncSettings in desktop builds."
+              )}
             />
           </div>
         </section>
@@ -269,6 +318,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   autostartAtBoot: !prev.autostartAtBoot,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "autostart",
+                "Autostart at Boot",
+                "system.autostart_at_boot",
+                config.autostartAtBoot,
+                "In packaged Windows Electron builds, toggles app.setLoginItemSettings({ openAtLogin }) via window.sentinelDesktop."
+              )}
             />
             <ToggleRow
               label="Start Minimized to System Tray"
@@ -280,6 +337,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   startMinimizedToTray: !prev.startMinimizedToTray,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "start-minimized",
+                "Start Minimized to System Tray",
+                "system.start_minimized_to_tray",
+                config.startMinimizedToTray,
+                "Passes --minimized on login autostart and minimizes the Electron window to the Windows System Tray on close."
+              )}
             />
             <ToggleRow
               label="Request UAC Elevation on Launch"
@@ -291,6 +356,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   requireUacElevation: !prev.requireUacElevation,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "uac-elevation",
+                "Request UAC Elevation on Launch",
+                "system.require_uac_elevation",
+                config.requireUacElevation,
+                "Windows installer builds generated via electron-builder.yml set requestedExecutionLevel: requireAdministrator."
+              )}
             />
           </div>
         </section>
@@ -309,9 +382,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-5">
             <div>
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="poll-rate" className="font-medium text-slate-800 dark:text-slate-200">
-                  Telemetry Polling Rate
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="poll-rate" className="font-medium text-slate-800 dark:text-slate-200">
+                    Telemetry Polling Rate
+                  </label>
+                  <HelpTrigger
+                    onAskHelp={onAskHelp}
+                    topic={makeSettingTopic(
+                      "poll-rate",
+                      "Telemetry Polling Rate",
+                      "general.poll_interval_seconds",
+                      config.pollIntervalSeconds
+                    )}
+                  />
+                </div>
                 <span className="font-mono font-semibold tabular-nums text-sky-600 dark:text-sky-400">
                   {config.pollIntervalSeconds}s
                 </span>
@@ -338,9 +422,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="idle-cpu" className="font-medium text-slate-800 dark:text-slate-200">
-                  Target CPU % at Idle
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="idle-cpu" className="font-medium text-slate-800 dark:text-slate-200">
+                    Target CPU % at Idle
+                  </label>
+                  <HelpTrigger
+                    onAskHelp={onAskHelp}
+                    topic={makeSettingTopic(
+                      "idle-cpu",
+                      "Target CPU % at Idle",
+                      "thresholds.target_idle_cpu_percent",
+                      config.targetIdleCpuPercent
+                    )}
+                  />
+                </div>
                 <span className="font-mono font-semibold tabular-nums text-sky-600 dark:text-sky-400">
                   {config.targetIdleCpuPercent.toFixed(1)}%
                 </span>
@@ -367,9 +462,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="idle-ram" className="font-medium text-slate-800 dark:text-slate-200">
-                  Target RAM % at Idle
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="idle-ram" className="font-medium text-slate-800 dark:text-slate-200">
+                    Target RAM % at Idle
+                  </label>
+                  <HelpTrigger
+                    onAskHelp={onAskHelp}
+                    topic={makeSettingTopic(
+                      "idle-ram",
+                      "Target RAM % at Idle",
+                      "thresholds.target_idle_ram_percent",
+                      config.targetIdleRamPercent
+                    )}
+                  />
+                </div>
                 <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                   {config.targetIdleRamPercent}%
                 </span>
@@ -396,9 +502,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="io-threshold" className="font-medium text-slate-800 dark:text-slate-200">
-                  False-Idleness I/O Delta Threshold
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="io-threshold" className="font-medium text-slate-800 dark:text-slate-200">
+                    False-Idleness I/O Delta Threshold
+                  </label>
+                  <HelpTrigger
+                    onAskHelp={onAskHelp}
+                    topic={makeSettingTopic(
+                      "io-threshold",
+                      "False-Idleness I/O Delta Threshold",
+                      "thresholds.false_idleness_io_threshold_bytes",
+                      config.falseIdlenessIoThresholdBytes
+                    )}
+                  />
+                </div>
                 <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
                   {config.falseIdlenessIoThresholdBytes.toLocaleString()} B
                 </span>
@@ -437,11 +554,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                Default Workload Mode
-              </span>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="default-workload-mode"
+                  className="font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Default Workload Mode
+                </label>
+                <HelpTrigger
+                  onAskHelp={onAskHelp}
+                  topic={makeSettingTopic(
+                    "active-mode",
+                    "Default Workload Mode",
+                    "general.active_mode",
+                    config.activeMode
+                  )}
+                />
+              </div>
               <select
+                id="default-workload-mode"
                 value={config.activeMode}
                 onChange={(e) =>
                   onUpdateConfig((prev) => ({
@@ -456,13 +588,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <option value="coding">Coding</option>
                 <option value="render">Render</option>
               </select>
-            </label>
+            </div>
 
-            <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                AI Triage Batch Size
-              </span>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="triage-batch-size"
+                  className="font-medium text-slate-700 dark:text-slate-300"
+                >
+                  AI Triage Batch Size
+                </label>
+                <HelpTrigger
+                  onAskHelp={onAskHelp}
+                  topic={makeSettingTopic(
+                    "batch-size",
+                    "AI Triage Batch Size",
+                    "general.auto_triage_batch_size",
+                    config.autoTriageBatchSize
+                  )}
+                />
+              </div>
               <select
+                id="triage-batch-size"
                 value={config.autoTriageBatchSize}
                 onChange={(e) =>
                   onUpdateConfig((prev) => ({
@@ -478,7 +625,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
           </div>
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
@@ -489,6 +636,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onToggle={() =>
                 onUpdateConfig((prev) => ({ ...prev, auditOnly: !prev.auditOnly }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "audit-only",
+                "Audit-First Mode",
+                "general.audit_only",
+                config.auditOnly
+              )}
             />
             <ToggleRow
               label="Background AI Triage"
@@ -500,6 +654,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   aiTriageEnabled: !prev.aiTriageEnabled,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "ai-triage",
+                "Background AI Triage",
+                "general.ai_triage_enabled",
+                config.aiTriageEnabled
+              )}
             />
             <ToggleRow
               label="SCM Hydra Avoidance"
@@ -511,6 +672,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   hydraAvoidanceEnabled: !prev.hydraAvoidanceEnabled,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "hydra-avoidance",
+                "SCM Hydra Avoidance",
+                "system.hydra_avoidance_enabled",
+                config.hydraAvoidanceEnabled
+              )}
             />
             <ToggleRow
               label="Resume Suspended Processes on Exit"
@@ -522,6 +690,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   resumeOnExit: !prev.resumeOnExit,
                 }))
               }
+              onAskHelp={onAskHelp}
+              helpTopic={makeSettingTopic(
+                "resume-on-exit",
+                "Resume Suspended Processes on Exit",
+                "system.resume_on_exit",
+                config.resumeOnExit
+              )}
             />
           </div>
         </section>
@@ -530,13 +705,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Protected Paths & Executables */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Protected System Directories
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Executables residing in these directories are excluded from modification.
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Protected System Directories
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Executables residing in these directories are excluded from modification.
+              </p>
+            </div>
+            <HelpTrigger
+              onAskHelp={onAskHelp}
+              topic={makeSettingTopic(
+                "protected-directories",
+                "Protected System Directories",
+                "safety.protected_directories",
+                config.protectedDirectories
+              )}
+            />
           </div>
 
           <form onSubmit={handleAddDir} className="flex gap-2">
@@ -578,13 +764,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Protected Executables
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Always ignored by policy scans (core kernel executables remain non-overridable).
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Protected Executables
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Always ignored by policy scans (core kernel executables remain non-overridable).
+              </p>
+            </div>
+            <HelpTrigger
+              onAskHelp={onAskHelp}
+              topic={makeSettingTopic(
+                "protected-executables",
+                "Protected Executables",
+                "safety.protected_executables",
+                config.protectedExecutables
+              )}
+            />
           </div>
 
           <form onSubmit={handleAddExe} className="flex gap-2">

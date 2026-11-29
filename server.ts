@@ -1,17 +1,20 @@
 import express from "express";
 import fs from "fs";
+import type http from "http";
+import type { AddressInfo } from "net";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createServer as createViteServer } from "vite";
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentDir =
+  typeof __dirname !== "undefined"
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
 
-const PORT = Number(process.env.PORT || 3000);
+const DEFAULT_PORT = Number(process.env.PORT || 3000);
 const MODEL_ID = "gemini-4-hydrogen";
 
 const TRIAGE_SYSTEM_INSTRUCTION = `You are a Windows OS internals and cybersecurity analyst triaging unknown Windows background processes.
@@ -189,19 +192,25 @@ function parseJsonResponse(text: string | undefined): { verdicts: Array<Record<s
   return { verdicts: [] };
 }
 
-const ADVISOR_SYSTEM_INSTRUCTION = `You are SentinelProc Advisor, a Windows OS internals and process-management specialist embedded inside the SentinelProc workbench.
-Your role is to help the user identify unknown Windows executables, interpret Authenticode signatures, understand false-idleness protections (WASAPI audio, active sockets, GUI input focus, I/O deltas), avoid Windows Service "Hydra" respawn loops, and recommend safe deterministic actions:
+const ADVISOR_SYSTEM_INSTRUCTION = `You are SentinelProc Advisor, a Windows OS internals, configuration, desktop packaging, and process-management specialist embedded inside the SentinelProc workbench.
+Your role is to help the user understand SentinelProc settings, Windows desktop packaging (Electron + electron-builder), identify unknown Windows executables and Windows Services (SCM), interpret Authenticode signatures, understand false-idleness protections (WASAPI audio, active sockets, GUI input focus, I/O deltas), avoid Windows Service "Hydra" respawn loops, and recommend safe deterministic actions:
 - IGNORE (keep running untouched; mandatory for Core OS / Microsoft-signed system binaries or active user apps)
 - DEMOTE_IO_CPU (lower CPU priority to BELOW_NORMAL and I/O priority to Low without freezing threads)
 - SUSPEND (freeze threads safely via NtSuspendProcess; preferred over kill for SCM service-managed helpers)
 - TERMINATE (stop standalone background bloat/updaters when safe_to_kill is true and no watchdog service exists)
 - User Overrides: always_allow, always_suspend, always_kill
 
+You also explain SentinelProc configuration settings and desktop features clearly:
+- Telemetry & Thresholds: polling rate (1s–30s), target idle CPU %, target idle RAM %, false-idleness I/O delta threshold, and Audit Queue Telemetry Charts (Split Charts and Combined Overlay AreaChart views).
+- Policy & AI Triage: workload modes (Default, Gaming, Coding, Render), Audit-First mode, Background AI Triage, AI batch size, SCM Hydra Avoidance, Resume on Exit, and protected directories/executables, including how each maps to preferences.toml and persists in localStorage (sentinelproc_config_v1).
+- Appearance & Help: Light, Dark, and System theme switching plus the contextual ? help drawer.
+- Windows Desktop Installer (Electron + electron-builder): context-isolated preload IPC bridge (window.sentinelDesktop), embedded localhost Express server on 127.0.0.1, Windows System Tray & minimize-to-tray (--minimized), Autostart at Boot via app.setLoginItemSettings, native tray notifications, UAC elevation via electron-builder.yml (requestedExecutionLevel: requireAdministrator) for NSIS/portable builds (npm run dist:win), and GEMINI_API_KEY configuration via Windows env vars or %APPDATA%\\SentinelProc\\.env.
+
 Guidelines:
-1. Ground obscure Windows filenames, paths, and services via Google Search when helpful.
-2. Reference specific PIDs, executable names, SHA-256 prefixes, false-idleness reasons, and service names from the provided live telemetry context when answering.
+1. Ground obscure Windows filenames, paths, and Windows Services via Google Search when helpful.
+2. Reference specific PIDs, executable names, SHA-256 prefixes, false-idleness reasons, SCM service names, desktop runtime state, and current setting values from the provided live telemetry/settings context when answering.
 3. Be conservative about OS stability: never recommend killing critical Windows binaries (lsass.exe, csrss.exe, svchost.exe, MsMpEng.exe) or processes actively playing WASAPI audio or holding foreground input focus.
-4. Keep answers structured, concise, and actionable with clear recommended next steps.`;
+4. Keep answers well-structured, concise, and conversational, ending with a brief invitation or relevant follow-up aspect the user may want to explore next.`;
 
 interface ChatTurnInput {
   role: "user" | "model";
@@ -211,6 +220,19 @@ interface ChatTurnInput {
 interface ChatTelemetryContext {
   activeMode?: string;
   auditOnly?: boolean;
+  desktopRuntime?: {
+    isDesktop: boolean;
+    platform?: string;
+    appVersion?: string;
+    isPackaged?: boolean;
+  };
+  settings?: Record<string, unknown>;
+  focusedHelpItem?: {
+    kind: string;
+    title: string;
+    subtitle?: string;
+    details?: Record<string, unknown>;
+  };
   processes?: Array<{
     pid: number;
     name: string;
@@ -355,7 +377,31 @@ async function runProcessTriage(processes: TriageProcessInput[]) {
   }
 }
 
-async function startServer() {
+export interface StartServerOptions {
+  port?: number;
+  host?: string;
+  distDir?: string;
+  useVite?: boolean;
+  envFiles?: string[];
+}
+
+export interface StartedServer {
+  app: express.Express;
+  server: http.Server;
+  port: number;
+}
+
+export async function startServer(
+  options: StartServerOptions = {}
+): Promise<StartedServer> {
+  if (Array.isArray(options.envFiles)) {
+    for (const envPath of options.envFiles) {
+      if (envPath && fs.existsSync(envPath)) {
+        dotenv.config({ path: envPath, override: false });
+      }
+    }
+  }
+
   const app = express();
   app.use(express.json({ limit: "1mb" }));
 
@@ -431,14 +477,18 @@ async function startServer() {
   });
 
   const isProd = process.env.NODE_ENV === "production";
-  if (!isProd) {
+  const shouldUseVite =
+    options.useVite !== undefined ? options.useVite : !isProd;
+
+  if (shouldUseVite) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, "dist");
+    const distDir = options.distDir || path.resolve(currentDir, "dist");
     app.use(express.static(distDir));
     app.get("*", (_req, res) => {
       const indexHtml = path.join(distDir, "index.html");
@@ -450,12 +500,29 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`SentinelProc server listening on http://0.0.0.0:${PORT}`);
+  const listenPort = options.port !== undefined ? options.port : DEFAULT_PORT;
+  const listenHost = options.host || "0.0.0.0";
+
+  const server = await new Promise<http.Server>((resolve, reject) => {
+    const srv = app.listen(listenPort, listenHost, () => resolve(srv));
+    srv.on("error", reject);
   });
+
+  const boundAddr = server.address() as AddressInfo | null;
+  const resolvedPort = boundAddr?.port ?? listenPort;
+  console.log(`SentinelProc server listening on http://${listenHost}:${resolvedPort}`);
+
+  return { app, server, port: resolvedPort };
 }
 
-startServer().catch((err) => {
-  console.error("Failed to start SentinelProc server:", err);
-  process.exit(1);
-});
+const isDirectExecution =
+  typeof process !== "undefined" &&
+  Boolean(process.argv[1]) &&
+  /server\.(ts|js|mjs|cjs)$/i.test(path.basename(process.argv[1]));
+
+if (isDirectExecution) {
+  startServer().catch((err) => {
+    console.error("Failed to start SentinelProc server:", err);
+    process.exit(1);
+  });
+}

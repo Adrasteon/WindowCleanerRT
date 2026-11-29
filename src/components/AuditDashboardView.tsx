@@ -12,11 +12,13 @@ import {
 import {
   AuditLogEntry,
   ExecutionMode,
+  HelpTopic,
   PolicyConfig,
   ProcessProfile,
   ProcessSnapshot,
   TelemetryPoint,
 } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 import { TelemetryCharts } from "./TelemetryCharts";
 
 interface AuditDashboardViewProps {
@@ -34,6 +36,7 @@ interface AuditDashboardViewProps {
   onApproveAudit: (entry: AuditLogEntry) => void;
   onRejectAudit: (entry: AuditLogEntry) => void;
   onAlwaysSuspendAudit: (entry: AuditLogEntry) => void;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 const MODES: Array<{ id: ExecutionMode; label: string }> = [
@@ -74,6 +77,7 @@ export const AuditDashboardView: React.FC<AuditDashboardViewProps> = ({
   onApproveAudit,
   onRejectAudit,
   onAlwaysSuspendAudit,
+  onAskHelp,
 }) => {
   const suspendedProcesses = processes.filter((p) => p.runtimeState === "suspended");
   const pendingAudits = audits.filter((a) => a.userApproved === 0 && a.actionTaken.startsWith("AUDIT"));
@@ -206,7 +210,11 @@ export const AuditDashboardView: React.FC<AuditDashboardViewProps> = ({
       </div>
 
       {/* Telemetry Charts */}
-      <TelemetryCharts history={telemetryHistory} isDark={isDark} />
+      <TelemetryCharts
+        history={telemetryHistory}
+        isDark={isDark}
+        onAskHelp={onAskHelp}
+      />
 
       {/* Pending Audit Approval Queue */}
       <section aria-labelledby="pending-audits-heading" className="space-y-4">
@@ -245,6 +253,24 @@ export const AuditDashboardView: React.FC<AuditDashboardViewProps> = ({
                         <span className="font-semibold text-slate-900 dark:text-slate-50">
                           {entry.executableName}
                         </span>
+                        <HelpTrigger
+                          onAskHelp={onAskHelp}
+                          topic={{
+                            id: `audit-${entry.logId}`,
+                            kind: profile?.respawnWatchdogService ? "service" : "process",
+                            title: entry.executableName,
+                            subtitle: `PID ${entry.pid} · Recommended: ${entry.recommendedAction}`,
+                            details: {
+                              pid: entry.pid,
+                              category,
+                              risk,
+                              recommendedAction: entry.recommendedAction,
+                              watchdogService: profile?.respawnWatchdogService,
+                              reason: entry.reason,
+                            },
+                            prompt: `Explain why "${entry.executableName}" (PID ${entry.pid}, category: ${category}, risk: ${risk}) was flagged for "${entry.recommendedAction}" in ${config.activeMode} mode${profile?.respawnWatchdogService ? ` (watchdog service: ${profile.respawnWatchdogService})` : ""}. Should I Approve, Always Suspend, or Allow List it?`,
+                          }}
+                        />
                         <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
                         <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                           PID {entry.pid}
@@ -347,14 +373,32 @@ export const AuditDashboardView: React.FC<AuditDashboardViewProps> = ({
                       PID {proc.pid} · {proc.memoryMb.toFixed(1)} MB · {proc.cpuPercent.toFixed(1)}% CPU before
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onResumeSingle(proc.pid)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-                  >
-                    <Play className="h-3 w-3" aria-hidden="true" />
-                    <span>Resume</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <HelpTrigger
+                      onAskHelp={onAskHelp}
+                      topic={{
+                        id: `suspended-${proc.pid}`,
+                        kind: proc.serviceName ? "service" : "process",
+                        title: proc.serviceName ? `${proc.name} (${proc.serviceName})` : proc.name,
+                        subtitle: `Suspended · PID ${proc.pid}`,
+                        details: {
+                          pid: proc.pid,
+                          serviceName: proc.serviceName,
+                          memoryMb: proc.memoryMb,
+                          cpuPercent: proc.cpuPercent,
+                        },
+                        prompt: `Explain why "${proc.name}" (PID ${proc.pid}${proc.serviceName ? `, SCM service: ${proc.serviceName}` : ""}) is currently suspended and whether it is safe to leave frozen or resume.`,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onResumeSingle(proc.pid)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                    >
+                      <Play className="h-3 w-3" aria-hidden="true" />
+                      <span>Resume</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

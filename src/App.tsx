@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { AuditDashboardView } from "./components/AuditDashboardView";
 import { BinaryCacheView } from "./components/BinaryCacheView";
+import { HelpChatDrawer } from "./components/HelpChatDrawer";
 import { LiveProcessesView } from "./components/LiveProcessesView";
 import { PolicyMatrixView } from "./components/PolicyMatrixView";
 import { ProcessAdvisorView } from "./components/ProcessAdvisorView";
@@ -24,11 +25,13 @@ import {
   executeControllerAction,
   normalizeWinPath,
 } from "./engine/sentinelEngine";
+import type { DesktopRuntimeInfo } from "./types/desktop";
 import {
   AuditLogEntry,
   ChatMessage,
   ExecutionMode,
   GroundingSource,
+  HelpTopic,
   ModePolicySet,
   PolicyAction,
   PolicyConfig,
@@ -127,8 +130,35 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
   const [chatSpeedMode, setChatSpeedMode] = useState<"balanced" | "fast">("balanced");
   const [isChatSending, setIsChatSending] = useState(false);
+  const [activeHelpTopic, setActiveHelpTopic] = useState<HelpTopic | null>(null);
+  const [isHelpDrawerOpen, setIsHelpDrawerOpen] = useState(false);
   const [isTriaging, setIsTriaging] = useState(false);
   const [notice, setNotice] = useState<NoticeBanner | null>(null);
+  const [desktopRuntime, setDesktopRuntime] = useState<DesktopRuntimeInfo>({
+    isDesktop: false,
+    platform: "web",
+    appVersion: "1.0.0",
+    isPackaged: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    if (window.sentinelDesktop) {
+      void window.sentinelDesktop
+        .getRuntimeInfo()
+        .then((info) => {
+          if (!cancelled && info) {
+            setDesktopRuntime(info);
+          }
+        })
+        .catch(() => {
+          // Fallback to web defaults if preload bridge is unavailable
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -157,7 +187,16 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [config]);
+    if (window.sentinelDesktop) {
+      void window.sentinelDesktop.syncSettings({
+        autostartAtBoot: config.autostartAtBoot,
+        startMinimizedToTray: config.startMinimizedToTray,
+        trayNotificationsEnabled: config.trayNotificationsEnabled,
+      });
+    }
+  }, [
+    config,
+  ]);
 
   const recordTelemetrySnapshot = useCallback(
     (
@@ -703,7 +742,7 @@ export default function App() {
   };
 
   const handleSendChatMessage = useCallback(
-    async (text: string) => {
+    async (text: string, helpTopic?: HelpTopic | null) => {
       const trimmed = text.trim();
       if (!trimmed || isChatSending) return;
 
@@ -723,6 +762,34 @@ export default function App() {
         const telemetryContext = {
           activeMode: config.activeMode,
           auditOnly: config.auditOnly,
+          desktopRuntime,
+          settings: {
+            pollIntervalSeconds: config.pollIntervalSeconds,
+            aiTriageEnabled: config.aiTriageEnabled,
+            autoTriageBatchSize: config.autoTriageBatchSize,
+            targetIdleCpuPercent: config.targetIdleCpuPercent,
+            targetIdleRamPercent: config.targetIdleRamPercent,
+            falseIdlenessIoThresholdBytes: config.falseIdlenessIoThresholdBytes,
+            hydraAvoidanceEnabled: config.hydraAvoidanceEnabled,
+            resumeOnExit: config.resumeOnExit,
+            theme: config.theme,
+            autostartAtBoot: config.autostartAtBoot,
+            startMinimizedToTray: config.startMinimizedToTray,
+            requireUacElevation: config.requireUacElevation,
+            trayNotificationsEnabled: config.trayNotificationsEnabled,
+            protectedDirectories: config.protectedDirectories,
+            protectedExecutables: config.protectedExecutables,
+          },
+          ...(helpTopic
+            ? {
+                focusedHelpItem: {
+                  kind: helpTopic.kind,
+                  title: helpTopic.title,
+                  subtitle: helpTopic.subtitle,
+                  details: helpTopic.details,
+                },
+              }
+            : {}),
           processes: processes
             .filter((p) => p.runtimeState !== "terminated")
             .map((p) => {
@@ -785,7 +852,7 @@ export default function App() {
         setIsChatSending(false);
       }
     },
-    [chatMessages, chatSpeedMode, config, isChatSending, processes, profiles]
+    [chatMessages, chatSpeedMode, config, desktopRuntime, isChatSending, processes, profiles]
   );
 
   const handleResetChatThread = () => {
@@ -798,12 +865,22 @@ export default function App() {
     ]);
   };
 
+  const handleAskHelp = useCallback(
+    (topic: HelpTopic) => {
+      setActiveHelpTopic(topic);
+      setIsHelpDrawerOpen(true);
+      void handleSendChatMessage(topic.prompt, topic);
+    },
+    [handleSendChatMessage]
+  );
+
   const handleAskAdvisorAboutProcess = (proc: ProcessSnapshot) => {
     const prof = profiles[proc.sha256Hash];
     const statusDesc =
       prof && prof.category !== "unknown"
         ? `classified as ${prof.category}`
         : "unclassified";
+    setIsHelpDrawerOpen(false);
     setActiveTab("advisor");
     void handleSendChatMessage(
       `Identify ${proc.name} (PID ${proc.pid}, path: ${proc.exePath}, ${statusDesc}) and recommend whether I should ignore, demote, suspend, or terminate it under ${config.activeMode} mode.`
@@ -902,6 +979,7 @@ export default function App() {
             onApproveAudit={handleApproveAudit}
             onRejectAudit={handleRejectAudit}
             onAlwaysSuspendAudit={handleAlwaysSuspendAudit}
+            onAskHelp={handleAskHelp}
           />
         )}
 
@@ -915,6 +993,7 @@ export default function App() {
             onAddAndTriageCustom={handleAddAndTriageCustom}
             onExecuteAction={handleExecuteAction}
             onAskAdvisor={handleAskAdvisorAboutProcess}
+            onAskHelp={handleAskHelp}
           />
         )}
 
@@ -922,6 +1001,7 @@ export default function App() {
           <BinaryCacheView
             profiles={profiles}
             onChangeOverride={handleChangeOverride}
+            onAskHelp={handleAskHelp}
           />
         )}
 
@@ -934,6 +1014,7 @@ export default function App() {
               setConfig((prev) => ({ ...prev, pollIntervalSeconds: seconds }))
             }
             onResetDefaults={handleResetSettings}
+            onAskHelp={handleAskHelp}
           />
         )}
 
@@ -958,9 +1039,26 @@ export default function App() {
             onUpdateConfig={setConfig}
             onSaveSettings={handleSaveSettings}
             onResetDefaults={handleResetSettings}
+            onAskHelp={handleAskHelp}
           />
         )}
       </main>
+
+      <HelpChatDrawer
+        isOpen={isHelpDrawerOpen}
+        topic={activeHelpTopic}
+        messages={chatMessages}
+        isSending={isChatSending}
+        speedMode={chatSpeedMode}
+        onChangeSpeedMode={setChatSpeedMode}
+        onSendMessage={handleSendChatMessage}
+        onResetThread={handleResetChatThread}
+        onOpenFullAdvisor={() => {
+          setIsHelpDrawerOpen(false);
+          setActiveTab("advisor");
+        }}
+        onClose={() => setIsHelpDrawerOpen(false)}
+      />
     </div>
   );
 }

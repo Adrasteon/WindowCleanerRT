@@ -17,10 +17,12 @@ import {
   evaluatePolicy,
 } from "../engine/sentinelEngine";
 import {
+  HelpTopic,
   PolicyConfig,
   ProcessProfile,
   ProcessSnapshot,
 } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 
 interface LiveProcessesViewProps {
   processes: ProcessSnapshot[];
@@ -40,9 +42,41 @@ interface LiveProcessesViewProps {
     snapshot: ProcessSnapshot
   ) => void;
   onAskAdvisor?: (snapshot: ProcessSnapshot) => void;
+  onAskHelp: (topic: HelpTopic) => void;
 }
 
 type ProcessFilter = "all" | "unknown" | "protected" | "false_idle" | "suspended";
+
+function buildProcessHelpTopic(
+  proc: ProcessSnapshot,
+  profile: ProcessProfile | undefined,
+  verdict: string
+): HelpTopic {
+  const servicePart = proc.serviceName
+    ? ` and its associated Windows Service "${proc.serviceName}"`
+    : "";
+  return {
+    id: `process-${proc.pid}-${proc.sha256Hash.slice(0, 8)}`,
+    kind: proc.serviceName ? "service" : "process",
+    title: proc.serviceName ? `${proc.name} (${proc.serviceName})` : proc.name,
+    subtitle: `PID ${proc.pid} · ${proc.exePath}`,
+    details: {
+      pid: proc.pid,
+      executableName: proc.name,
+      exePath: proc.exePath,
+      serviceName: proc.serviceName,
+      category: profile?.category ?? "unknown",
+      riskLevel: profile?.riskLevel ?? "unknown",
+      isSigned: proc.isSigned,
+      signatureMethod: proc.signatureMethod,
+      isFalseIdle: proc.isFalseIdle,
+      falseIdleReasons: proc.falseIdleReasons,
+      verdict,
+      runtimeState: proc.runtimeState,
+    },
+    prompt: `Tell me about the Windows process "${proc.name}" (PID ${proc.pid}, path: ${proc.exePath}, category: ${profile?.category ?? "unknown"}, policy verdict: ${verdict})${servicePart}. What does it do, is it safe to demote/suspend/terminate, and what should I watch out for?`,
+  };
+}
 
 export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
   processes,
@@ -53,6 +87,7 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
   onAddAndTriageCustom,
   onExecuteAction,
   onAskAdvisor,
+  onAskHelp,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [filter, setFilter] = useState<ProcessFilter>("all");
@@ -91,6 +126,7 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
         proc.exePath.toLowerCase().includes(q) ||
         String(proc.pid).includes(q) ||
         proc.sha256Hash.toLowerCase().includes(q) ||
+        (proc.serviceName || "").toLowerCase().includes(q) ||
         (profile?.category || "").toLowerCase().includes(q)
       );
     });
@@ -107,6 +143,10 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
   const selectedProfile = selectedProc
     ? profiles[selectedProc.sha256Hash]
     : undefined;
+
+  const selectedDecision = selectedProc
+    ? evaluatePolicy(selectedProc, selectedProfile, config)
+    : null;
 
   const handleCustomSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +170,7 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
             Live Process Telemetry
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Authenticode verification, WASAPI & socket false-idleness inspection, and SCM Hydra guardrails.
+            Authenticode verification, WASAPI & socket false-idleness inspection, and SCM Hydra guardrails. Click ? on any process or service to ask the advisor.
           </p>
         </div>
 
@@ -254,7 +294,7 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter by executable, PID, path, or SHA-256..."
+            placeholder="Filter by executable, service, PID, or SHA-256..."
             aria-label="Filter processes"
             className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] py-2 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
           />
@@ -393,6 +433,10 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          <HelpTrigger
+                            onAskHelp={onAskHelp}
+                            topic={buildProcessHelpTopic(proc, profile, decision.verdict)}
+                          />
                           {isUnknown && (
                             <button
                               type="button"
@@ -455,9 +499,19 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
               <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-semibold text-slate-900 dark:text-slate-50">
-                      {selectedProc.name}
-                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="truncate text-base font-semibold text-slate-900 dark:text-slate-50">
+                        {selectedProc.name}
+                      </h2>
+                      <HelpTrigger
+                        onAskHelp={onAskHelp}
+                        topic={buildProcessHelpTopic(
+                          selectedProc,
+                          selectedProfile,
+                          selectedDecision?.verdict ?? "IGNORE"
+                        )}
+                      />
+                    </div>
                     <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                       PID {selectedProc.pid} · PPID {selectedProc.ppid} ({selectedProc.parentProcess})
                     </p>
@@ -507,7 +561,28 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">Authenticode</dt>
+                    <dt className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                      <span>Authenticode</span>
+                      <HelpTrigger
+                        onAskHelp={onAskHelp}
+                        topic={{
+                          id: `auth-${selectedProc.pid}`,
+                          kind: "process",
+                          title: `Authenticode Signature · ${selectedProc.name}`,
+                          subtitle: selectedProc.isSigned
+                            ? `${selectedProc.signatureMethod} (${selectedProc.publisherName || "Verified"})`
+                            : "Unsigned Binary",
+                          details: {
+                            executableName: selectedProc.name,
+                            isSigned: selectedProc.isSigned,
+                            isMicrosoftSigned: selectedProc.isMicrosoftSigned,
+                            signatureMethod: selectedProc.signatureMethod,
+                            publisherName: selectedProc.publisherName,
+                          },
+                          prompt: `Explain the Authenticode signature status of "${selectedProc.name}" (${selectedProc.isSigned ? `${selectedProc.signatureMethod} signed by ${selectedProc.publisherName || "Verified"}` : "Unsigned Binary"}). How does SentinelProc treat this signature status for safety guardrails?`,
+                        }}
+                      />
+                    </dt>
                     <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-200">
                       {selectedProc.isSigned
                         ? `${selectedProc.signatureMethod} (${selectedProc.publisherName || "Verified"})`
@@ -515,15 +590,58 @@ export const LiveProcessesView: React.FC<LiveProcessesViewProps> = ({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">SCM Service Owner</dt>
+                    <dt className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                      <span>SCM Service Owner</span>
+                      <HelpTrigger
+                        onAskHelp={onAskHelp}
+                        topic={{
+                          id: `service-${selectedProc.pid}-${selectedProc.serviceName || "none"}`,
+                          kind: "service",
+                          title: selectedProc.serviceName
+                            ? `SCM Service: ${selectedProc.serviceName}`
+                            : `SCM Service Check · ${selectedProc.name}`,
+                          subtitle: selectedProc.serviceName
+                            ? `Hosted by ${selectedProc.name} (PID ${selectedProc.pid})`
+                            : "Standalone user-mode process (no SCM service)",
+                          details: {
+                            executableName: selectedProc.name,
+                            pid: selectedProc.pid,
+                            serviceName: selectedProc.serviceName,
+                            hydraAvoidanceEnabled: config.hydraAvoidanceEnabled,
+                          },
+                          prompt: selectedProc.serviceName
+                            ? `Explain the Windows SCM service "${selectedProc.serviceName}" hosted by "${selectedProc.name}" (PID ${selectedProc.pid}). What does this service do, why does SCM Hydra avoidance matter if I try to terminate it, and is suspending it safe?`
+                            : `"${selectedProc.name}" (PID ${selectedProc.pid}) shows no SCM Service Owner. Explain what that means compared to a Windows Service process and whether it can still have a Task Scheduler or parent watchdog.`,
+                        }}
+                      />
+                    </dt>
                     <dd className="mt-0.5 font-mono text-slate-800 dark:text-slate-200">
                       {selectedProc.serviceName || "None (Standalone)"}
                     </dd>
                   </div>
                 </div>
                 <div>
-                  <dt className="text-slate-500 dark:text-slate-400">
-                    False-Idleness Inspection
+                  <dt className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                    <span>False-Idleness Inspection</span>
+                    <HelpTrigger
+                      onAskHelp={onAskHelp}
+                      topic={{
+                        id: `false-idle-${selectedProc.pid}`,
+                        kind: "process",
+                        title: `False-Idleness Status · ${selectedProc.name}`,
+                        subtitle: selectedProc.isFalseIdle
+                          ? `Shielded (${selectedProc.falseIdleReasons.join(", ")})`
+                          : `Idle-eligible (${selectedProc.ioBytesDelta} B delta)`,
+                        details: {
+                          executableName: selectedProc.name,
+                          isFalseIdle: selectedProc.isFalseIdle,
+                          falseIdleReasons: selectedProc.falseIdleReasons,
+                          ioBytesDelta: selectedProc.ioBytesDelta,
+                          thresholdBytes: config.falseIdlenessIoThresholdBytes,
+                        },
+                        prompt: `Explain the False-Idleness inspection result for "${selectedProc.name}" (PID ${selectedProc.pid}): ${selectedProc.isFalseIdle ? `Shielded due to ${selectedProc.falseIdleReasons.join(", ")}` : `Idle-eligible with ${selectedProc.ioBytesDelta} B I/O delta (threshold ${config.falseIdlenessIoThresholdBytes} B)`}. How does this protect active workloads?`,
+                      }}
+                    />
                   </dt>
                   <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
                     {selectedProc.isFalseIdle

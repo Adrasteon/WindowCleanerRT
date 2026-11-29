@@ -153,3 +153,20 @@ export interface ChatMessage {
   groundingSources?: GroundingSource[];
   modelUsed?: string;
 }
+
+export type HelpTopicKind =
+  | "setting"
+  | "process"
+  | "service"
+  | "policy"
+  | "binary";
+
+export interface HelpTopic {
+  id: string;
+  kind: HelpTopicKind;
+  title: string;
+  subtitle?: string;
+  prompt: string;
+  details?: Record<string, unknown>;
+}
+

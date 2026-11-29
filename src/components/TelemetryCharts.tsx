@@ -8,11 +8,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { TelemetryPoint } from "../types/sentinel";
+import { HelpTopic, TelemetryPoint } from "../types/sentinel";
+import { HelpTrigger } from "./HelpTrigger";
 
 interface TelemetryChartsProps {
   history: TelemetryPoint[];
   isDark: boolean;
+  onAskHelp?: (topic: HelpTopic) => void;
 }
 
 type ChartLayoutMode = "split" | "combined";
@@ -70,6 +72,7 @@ const TelemetryTooltip: React.FC<CustomTooltipProps> = ({
 export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
   history,
   isDark,
+  onAskHelp,
 }) => {
   const [layoutMode, setLayoutMode] = useState<ChartLayoutMode>("split");
 
@@ -87,12 +90,35 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
     <section aria-labelledby="telemetry-charts-heading" className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2
-            id="telemetry-charts-heading"
-            className="text-lg font-semibold text-slate-900 dark:text-slate-100"
-          >
-            Telemetry Charts
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2
+              id="telemetry-charts-heading"
+              className="text-lg font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Telemetry Charts
+            </h2>
+            {onAskHelp && (
+              <HelpTrigger
+                onAskHelp={onAskHelp}
+                topic={{
+                  id: "telemetry-charts-overview",
+                  kind: "setting",
+                  title: "Telemetry Charts (CPU & RAM Reclaimed)",
+                  subtitle: `Current layout: ${layoutMode === "split" ? "Split Charts" : "Combined Overlay"}`,
+                  details: {
+                    layoutMode,
+                    samplesRecorded: history.length,
+                    latestCpuReclaimedPct: latest?.cpuReclaimedPct ?? 0,
+                    latestRamReclaimedMb: latest?.ramReclaimedMb ?? 0,
+                    peakCpuReclaimedPct: Number(peakCpu.toFixed(1)),
+                    peakRamReclaimedMb: Number(peakRam.toFixed(1)),
+                  },
+                  prompt:
+                    "Explain how Telemetry Charts calculate CPU Percentage Reclaimed and RAM Usage Reclaimed over time, and how Split Charts vs. Combined Overlay work.",
+                }}
+              />
+            )}
+          </div>
           <p className="text-xs text-slate-600 dark:text-slate-400">
             Cumulative CPU overhead mitigated and memory reclaimed across policy scans
           </p>
